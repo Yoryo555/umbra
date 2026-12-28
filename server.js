@@ -37,10 +37,10 @@ const lobby=g=>g.players.forEach(p=>send(p.ws,{t:'lobby',code:g.code,you:p.id,di
 
 function dungeon(g){
   const cells={'0,0':{type:'inicio',clear:true,x:0,y:0}},list=[cells['0,0']];
-  while(list.length<8){const c=pick(list),[dx,dy]=pick([[1,0],[-1,0],[0,1],[0,-1]]),k=(c.x+dx)+','+(c.y+dy);
+  while(list.length<12){const c=pick(list),[dx,dy]=pick([[1,0],[-1,0],[0,1],[0,-1]]),k=(c.x+dx)+','+(c.y+dy);
     if(!cells[k])list.push(cells[k]={type:'combate',x:c.x+dx,y:c.y+dy});}
   const far=list.slice(1).sort((a,b)=>Math.abs(b.x)+Math.abs(b.y)-Math.abs(a.x)-Math.abs(a.y));
-  far[0].type='jefe';far[1].type='tesoro';far[2].type='santuario';far[3].type='tienda';far[4].type='runas';
+  far[0].type='jefe';far[1].type='tesoro';far[2].type='santuario';far[3].type='tienda';far[4].type='runas';far[5].type='forja';far[6].type='prisionero';
   g.cells=cells;enter(g,cells['0,0']);
 }
 function spawn(g,type,x,y){const [hp,spd,r,ai]=ENEMIES[type],m=(1+.35*g.floor)*(.6+.4*g.players.length)*(1+g.diff*.5);
@@ -56,10 +56,12 @@ function enter(g,c,from){
   else{c.clear=true;
     if(c.type==='tesoro'){offer(g);g.ev.push('cofre');}
     else if(c.type==='tienda'){offer(g,true);g.msg='La mercader Nix abre su puesto';}
+    else if(c.type==='forja')g.msg='Orrin: «Trae oro y te afilo el arma»';
+    else if(c.type==='prisionero')g.msg='Teo: «¡Eh! ¡Sacadme de aquí!»';
     else if(c.type==='runas'){g.runes=[0,0];g.msg='Encended las dos runas a la vez';}
     else{const good=Math.random()<.6;g.players.forEach(p=>p.hp=good?p.max:Math.max(1,p.hp-25));g.msg=good?'El santuario os restaura':'El santuario exige sangre';if(!good)offer(g);}}
 }
-function offer(g,shop){g.players.forEach(p=>{
+function offer(g,shop,who=g.players){who.forEach(p=>{
   const o=[...ITEMS.keys()].sort(()=>Math.random()-.5).slice(0,2).map(i=>({i,n:ITEMS[i][0],d:ITEMS[i][1]}));
   const w=pick([...WEAPONS.keys()].filter(i=>i!==p.weapon));o.push({w,n:WEAPONS[w][0],d:'Cambia tu arma'});
   if(shop){o.forEach(x=>x.price=25);o.push({skip:1,n:'No comprar',d:'Guarda tu oro'});}p.offers.push(o);send(p.ws,{t:'offer',o:p.offers[0]});});}
@@ -92,11 +94,17 @@ function ultimate(g,p){g.ev.push(['ulti',p.x|0,p.y|0]);
   if(p.cls===2)for(let k=0;k<28;k++)fire(g,p.x,p.y,k*6.283/28,600,40,p,1.2);
   if(p.cls===3)g.players.forEach(q=>{if(!q.off){q.down=false;q.hp=q.max;q.inv=3;}});
   p.ult=0;}
+function talk(g,p){const c=g.room;
+  if(c.type==='tienda'&&!p.offers.length)offer(g,true,[p]);
+  if(c.type==='forja'){if(p.gold>=30){p.gold-=30;p.dmg*=1.15;g.msg='Orrin templa el arma de '+p.name+': +15% de daño';}else g.msg='Orrin: «Vuelve con 30 de oro»';}
+  if(c.type==='santuario'){c.seen??={};if(!c.seen[p.id]){c.seen[p.id]=1;p.hp=Math.min(p.max,p.hp+30);}g.msg=['Vela: «El sol no murió. Lo enterraron»','Vela: «Escuchad los engranajes antes de entrar»','Vela: «Nadie baja solo dos veces»'][g.floor];}
+  if(c.type==='prisionero'&&!c.freed){c.freed=true;offer(g);g.msg='Teo: «Libre al fin. Tomad, os lo habéis ganado»';}}
 function tick(g){
   const alive=g.players.filter(p=>!p.down&&!p.off);
-  for(const p of g.players){const i={...p.in};p.in.dash=p.in.skill=p.in.alt=p.in.ult=0;if(p.off)continue;p.acd-=DT;p.inv-=DT;p.cd-=DT;p.skill-=DT;p.dcd-=DT;p.dash-=DT;
+  for(const p of g.players){const i={...p.in};p.in.dash=p.in.skill=p.in.alt=p.in.ult=p.in.use=0;if(p.off)continue;p.acd-=DT;p.inv-=DT;p.cd-=DT;p.skill-=DT;p.dcd-=DT;p.dash-=DT;
     if(p.down){const near=alive.some(q=>dist(p,q)<50);p.rev=near?p.rev+DT*Math.max(...alive.filter(q=>dist(p,q)<50).map(q=>q.rs)):0;if(p.rev>2.5){alive.find(q=>dist(p,q)<50).revs++;p.down=false;p.hp=p.max*.4;p.inv=2;}continue;}
-    let mx=Math.sign(+i.mx||0),my=Math.sign(+i.my||0),l=Math.hypot(mx,my)||1;const a=+i.a||0;
+    let mx=Math.sign(+i.mx||0),my=Math.sign(+i.my||0),l=Math.hypot(mx,my)||1;const a=p.a=+i.a||0;
+    if(i.use&&Math.hypot(p.x-W/2,p.y-200)<80)talk(g,p);
     if(i.dash&&p.dcd<=0){p.dash=.18;p.inv=Math.max(p.inv,.35);p.dcd=1.1*p.cdr;g.ev.push('esquiva');}
     const s=p.spd*(p.dash>0?3.2:1)*DT;p.x=Math.max(30,Math.min(W-30,p.x+mx/l*s));p.y=Math.max(30,Math.min(H-30,p.y+my/l*s));
     if(i.skill&&p.skill<=0){p.skill=CLASSES[p.cls][3]*p.cdr;ability(g,p);}
@@ -153,7 +161,7 @@ function end(g,win){g.state='lobby';all(g,{t:'end',stats:g.players.map(p=>[p.nam
 function snapshot(g){const r=g.room;return{t:'s',floor:g.floor,msg:g.msg,type:r.type,clear:!!r.clear,
   doors:[[1,0],[-1,0],[0,1],[0,-1]].filter(([x,y])=>g.cells[(r.x+x)+','+(r.y+y)]),
   map:Object.values(g.cells).map(c=>[c.x,c.y,c.type,c===r?1:0]),
-  p:g.players.map(p=>({id:p.id,n:p.name,c:p.cls,x:p.x|0,y:p.y|0,hp:Math.ceil(p.hp),max:p.max|0,down:p.down,rev:p.rev,inv:p.inv>0,cd:Math.max(0,p.skill),s:p.spd,ch:p.ch,ult:p.ult|0,gold:p.gold,acd:Math.max(0,p.acd),w:WEAPONS[p.weapon][0],items:p.items})),
+  p:g.players.map(p=>({id:p.id,n:p.name,c:p.cls,x:p.x|0,y:p.y|0,hp:Math.ceil(p.hp),max:p.max|0,down:p.down,rev:p.rev,inv:p.inv>0,cd:Math.max(0,p.skill),s:p.spd,a:p.a||0,wi:p.weapon,sw:Math.max(0,p.cd),ch:p.ch,ult:p.ult|0,gold:p.gold,acd:Math.max(0,p.acd),w:WEAPONS[p.weapon][0],items:p.items})),
   e:g.enemies.map(e=>[e.type,e.x|0,e.y|0,e.hp/e.max,e.r,e.slow>0?1:e.burn>0?2:e.elite?3:0,(e.ai==='charge'&&e.t<.6)||(e.ai==='boss'&&e.t<.5)?1:0,e.id,e.flash>0?1:0]),h:g.loot.map(h=>[h.x|0,h.y|0]),
   b:g.shots.map(s=>[s.x|0,s.y|0,s.owner?1:0,s.vx|0,s.vy|0]),ru:g.room.type==='runas'?g.runes.map(t=>g.room.solved||t>0?1:0):0,tr:g.traps.map(t=>[t.x|0,t.y|0]),ev:g.ev.splice(0)};}
 setInterval(()=>rooms.forEach(g=>{if(g.state==='game'){try{tick(g);if(g.state==='game')all(g,snapshot(g));}catch(e){console.error(e);}}}),1000*DT);
@@ -177,7 +185,7 @@ wss.on('connection',ws=>{let g,p;ws.on('pong',()=>ws.dead=0);
     else if(m.t==='start'&&g.state==='lobby'&&p===g.players[0])start(g);
     else if(m.t==='meta'&&g.state==='lobby')p.meta=clean(m.meta);
     else if(m.t==='diff'&&g.state==='lobby'&&p===g.players[0]){g.diff=Math.max(0,Math.min(2,m.d|0));lobby(g);}
-    else if(m.t==='in')p.in={...m,dash:m.dash||p.in.dash,skill:m.skill||p.in.skill,alt:m.alt||p.in.alt,ult:m.ult||p.in.ult};
+    else if(m.t==='in')p.in={...m,dash:m.dash||p.in.dash,skill:m.skill||p.in.skill,alt:m.alt||p.in.alt,ult:m.ult||p.in.ult,use:m.use||p.in.use};
     else if(m.t==='pick'&&p.offers?.[0]){const o=p.offers[0][m.i|0];if(!o)return;
       if(o.price>p.gold){g.msg=p.name+' no tiene oro suficiente';return send(ws,{t:'offer',o:p.offers[0]});}p.gold-=o.price||0;p.offers.shift();
       if(o.skip){}else if(o.w!=null)p.weapon=o.w;else{ITEMS[o.i][2](p);p.items.push(o.n);}if(p.offers[0])send(ws,{t:'offer',o:p.offers[0]});}
